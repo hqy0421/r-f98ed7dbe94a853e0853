@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ImageDecodeDesk · 图像交付实验台</title>
+  <link rel="stylesheet" href="/desk/desk.css">
+  <script type="module" src="/desk/main.mjs"></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="shell mast-inner">
+      <div>
+        <p class="product">ImageDecodeDesk</p>
+        <h1>图像交付实验台</h1>
+      </div>
+      <p class="edition-mark">回环供图 · 自绘地貌</p>
+    </div>
+  </header>
+  <main class="shell">
+    <section class="panel setup" aria-labelledby="setup-title">
+      <div class="section-head">
+        <h2 id="setup-title">打样参数</h2>
+        <span id="geometry" class="mono"></span>
+      </div>
+      <div id="controls"></div>
+      <div id="diagnostics"></div>
+    </section>
+    <section class="panel printing" aria-labelledby="printing-title">
+      <div class="section-head">
+        <h2 id="printing-title">首屏画板</h2>
+        <button id="proof" type="button" class="quiet" disabled>保存首屏 PNG</button>
+      </div>
+      <p id="run-state" class="run-state" role="status">正在读取自绘图集。</p>
+      <p id="proof-state" class="proof-state" aria-live="polite"></p>
+      <div class="press-grid">
+        <div id="board" class="board"></div>
+        <aside>
+          <h3>版位进度</h3>
+          <div id="slots"></div>
+          <h3>落图像素</h3>
+          <div id="inspection"></div>
+        </aside>
+      </div>
+    </section>
+    <section class="panel" aria-labelledby="results-title">
+      <h2 id="results-title">本轮测量</h2>
+      <div id="results"></div>
+    </section>
+    <section class="panel" aria-labelledby="history-title">
+      <h2 id="history-title">近轮对照</h2>
+      <div id="history"></div>
+    </section>
+  </main>
+</body>
+</html>
