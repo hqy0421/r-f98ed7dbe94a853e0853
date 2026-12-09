@@ -13,6 +13,12 @@ export function waterfallRows(report) {
     if (queue && queue.admitted !== null) {
       pieces.push(interval(key, 'queue', queue.queued, queue.admitted, '排队'));
     }
+    const held = report.capacity?.blocked ?? [];
+    for (const hold of held.filter(row => row.key === key)) {
+      const start = hold.queued - ledger.start;
+      const end = hold.admitted - ledger.start;
+      pieces.push(interval(key, 'blocked', start, end, Math.round(hold.estimate / 1024) + ' KiB 估算'));
+    }
     for (const resource of resources.filter(row => row.slot === key)) {
       const start = resource.start - ledger.start;
       const end = resource.end - ledger.start;

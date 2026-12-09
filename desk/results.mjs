@@ -103,6 +103,27 @@ function eventsTable(ledger) {
   );
 }
 
+function capacityTable(report) {
+  const capacity = report.capacity;
+  const body = element('div');
+  body.append(element('p', 'observation',
+    '峰值占用估算 ' + size(capacity.peak) + ' / 解码容量 ' + size(capacity.limit)
+    + ' · 被额度阻塞合计 ' + ms(report.summary.capacityBlocked) + '。'));
+  if (capacity.blocked.length) {
+    const rows = capacity.blocked.map(hold => [
+      hold.key,
+      size(hold.estimate),
+      ms(hold.queued - report.ledger.start),
+      ms(hold.admitted - report.ledger.start),
+      ms(hold.admitted - hold.queued)
+    ]);
+    body.append(makeTable(['版位', '占用估算', '阻塞开始', '阻塞解除', '阻塞时长'], rows, [1, 2, 3, 4]));
+  } else {
+    body.append(element('p', 'observation', '本轮没有版位被额度阻塞。'));
+  }
+  return expandable('解码容量与阻塞', body);
+}
+
 function decodeTable(ledger) {
   return makeTable(
     ['版位', '方式', '实际候选', '固有 CSS 宽', 'decode 等待', '加载事件', '结局'],
@@ -139,7 +160,9 @@ export class ResultsView {
       card('首屏落图', ms(summary.firstCommit), '全部必需位已绘入'),
       card('首屏帧边界', ms(summary.firstFrame), '落图后第二次帧回调'),
       card('图像传输', size(summary.transfers), summary.resources + ' 个资源条目'),
-      card('解码尝试', integer(summary.attempts), summary.misses + ' 次未取得图像')
+      card('解码尝试', integer(summary.attempts), summary.misses + ' 次未取得图像'),
+      card('解码峰值估算', size(summary.capacityPeak),
+        '容量 ' + size(report.capacity.limit) + ' · 阻塞 ' + ms(summary.capacityBlocked))
     );
     const chart = element('div', 'chart');
     const lane = longestLane(summary);
@@ -153,6 +176,7 @@ export class ResultsView {
       expandable('版位成本', slotTable(summary), true),
       deliveryBreakdown(report),
       envelopeComparison(plan, report.edition),
+      capacityTable(report),
       expandable('源像素与画布', pixelTable(summary)),
       expandable('原生候选与解码', decodeTable(report.ledger)),
       trafficView(report),

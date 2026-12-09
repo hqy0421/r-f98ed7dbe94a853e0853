@@ -29,6 +29,7 @@ export class Controls {
     selection('lead', '主图', Array.from(catalog.values(), asset => [asset.id, asset.name]));
     selection('line', '供图线路', Object.entries(routes));
     selection('parallel', '并行解码位', [[1, '1 个'], [2, '2 个'], [3, '3 个']]);
+    selection('capacity', '解码容量', [[1, '1 MiB'], [2, '2 MiB'], [4, '4 MiB'], [8, '8 MiB']]);
     const width = element('input');
     width.type = 'number';
     width.name = 'width';

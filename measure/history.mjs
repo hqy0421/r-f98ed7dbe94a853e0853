@@ -58,7 +58,8 @@ const dimensions = [
   ['spread', '版式'],
   ['lead', '主图'],
   ['line', '线路'],
-  ['parallel', '并行位']
+  ['parallel', '并行位'],
+  ['capacity', '解码容量']
 ];
 
 export function compareRuns(before, after) {

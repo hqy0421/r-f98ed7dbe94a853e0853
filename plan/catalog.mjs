@@ -73,3 +73,11 @@ export function rescueOrder(variants, target, tried) {
   smaller.sort((a, b) => b.width - a.width);
   return [...enough, ...smaller];
 }
+
+export function rgbaEstimate(variant) {
+  return variant.width * variant.height * 4;
+}
+
+export function plannedVariant(variants, target) {
+  return variants.find(variant => variant.width >= target) ?? variants.at(-1);
+}

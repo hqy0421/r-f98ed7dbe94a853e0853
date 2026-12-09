@@ -24,7 +24,8 @@ export const defaults = Object.freeze({
   lead: 'estuary',
   line: 'clear',
   parallel: 2,
-  width: 640
+  width: 640,
+  capacity: 4
 });
 
 function option(value, options, fallback) {
@@ -43,8 +44,13 @@ export function normalizeSettings(raw) {
     lead: option(raw.lead, rotations, defaults.lead),
     line: option(raw.line, routes, defaults.line),
     parallel: integer(raw.parallel, 1, 3, defaults.parallel),
-    width: integer(raw.width, 256, 880, defaults.width)
+    width: integer(raw.width, 256, 880, defaults.width),
+    capacity: integer(raw.capacity, 1, 8, defaults.capacity)
   };
+}
+
+export function capacityBytes(settings) {
+  return normalizeSettings(settings).capacity * 1024 * 1024;
 }
 
 export function readQuery(search) {

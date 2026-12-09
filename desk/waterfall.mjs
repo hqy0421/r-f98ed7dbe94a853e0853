@@ -3,6 +3,7 @@ import { element, ms } from './dom.mjs';
 
 const inks = {
   queue: '#b6bbae',
+  blocked: '#8e7ba6',
   latency: '#d9af65',
   transfer: '#548986',
   decode: '#436984',
@@ -12,6 +13,7 @@ const inks = {
 
 const names = {
   queue: '排队',
+  blocked: '额度等待',
   latency: '等待响应',
   transfer: '收取响应',
   decode: 'decode 等待',
@@ -20,7 +22,7 @@ const names = {
 };
 
 function tracks(kind) {
-  if (kind === 'queue') return 0;
+  if (kind === 'queue' || kind === 'blocked') return 0;
   if (kind === 'latency' || kind === 'transfer') return 1;
   if (kind === 'commit') return 3;
   return 2;

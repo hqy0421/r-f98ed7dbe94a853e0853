@@ -125,16 +125,17 @@ try {
     await until(() => evaluate(() => !!document.querySelector('form.settings')), 'desk startup');
   }
 
-  async function start(line, width = 300, parallel = 2, spread = 'feature') {
-    return evaluate((lineName, width, parallel, spread) => {
+  async function start(line, width = 300, parallel = 2, spread = 'feature', capacity = 4) {
+    return evaluate((lineName, width, parallel, spread, capacity) => {
       performance.clearResourceTimings();
       const form = document.querySelector('form.settings');
       form.elements.line.value = lineName;
       form.elements.width.value = String(width);
       form.elements.parallel.value = String(parallel);
       form.elements.spread.value = spread;
+      form.elements.capacity.value = String(capacity);
       form.requestSubmit();
-    }, line, width, parallel, spread);
+    }, line, width, parallel, spread, capacity);
   }
 
   async function readRun(line = 'clear') {
@@ -158,6 +159,8 @@ try {
         row => Array.from(row.cells, cell => cell.textContent));
       const decode = Array.from(document.querySelectorAll('#results details'))
         .find(details => details.querySelector('summary').textContent === '原生候选与解码');
+      const capacityPanel = Array.from(document.querySelectorAll('#results details'))
+        .find(details => details.querySelector('summary').textContent === '解码容量与阻塞');
       return {
         dpr: devicePixelRatio,
         state: document.getElementById('run-state').textContent,
@@ -165,6 +168,8 @@ try {
         metrics: Array.from(document.querySelectorAll('#results .metric-value'), node => node.textContent),
         rows, slots, events,
         decode: Array.from(decode.querySelectorAll('tbody tr'),
+          row => Array.from(row.cells, cell => cell.textContent)),
+        capacityRows: Array.from(capacityPanel.querySelectorAll('tbody tr'),
           row => Array.from(row.cells, cell => cell.textContent))
       };
     }, line);
@@ -185,6 +190,7 @@ try {
   assert.ok(clear.events.findIndex(row => row[2] === 'frame') > clear.events.findLastIndex(row => row[2] === 'printed' && ['lead','inset'].includes(row[1])));
   assert.ok(clear.slots.every(slot => slot.pixel[3] === 255 && /w$/.test(slot.caption)));
   assert.ok(clear.decode.some(row => row[0] === 'lead' && row[1] === 'srcset' && row[6] === 'decoded'));
+  assert.equal(clear.capacityRows.length, 0);
   evidence.cases.clearDpr1 = clear;
 
   const over = process.argv.indexOf('--evidence');
@@ -260,10 +266,18 @@ try {
   assert.ok(sameScene.slots[0].width > sameScene.slots[1].width);
   evidence.cases.sameScene = sameScene;
 
+  await start('clear', 640, 2, 'feature', 1);
+  const capped = await readRun();
+  assert.ok(capped.save);
+  assert.equal(leadWidth(capped), 640);
+  assert.ok(capped.decode.some(row => row[0] === 'lead' && row[1] === '单档' && row[6] === 'decoded'));
+  assert.ok(capped.capacityRows.length > 0);
+  evidence.cases.capped = capped;
+
   if (over >= 0) {
     await writeFile(resolve(process.argv[over + 1]), JSON.stringify(evidence, null, 2) + '\n');
   }
-  console.log('Chromium', evidence.browser, 'passed 6 runs, partial cancellation and one actual PNG download');
+  console.log('Chromium', evidence.browser, 'passed 7 runs, partial cancellation and one actual PNG download');
 } catch (error) {
   if (log) console.error(log);
   throw error;

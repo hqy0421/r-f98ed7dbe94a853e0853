@@ -4,11 +4,12 @@ import { inflateSync } from 'node:zlib';
 import { readdir, readFile } from 'node:fs/promises';
 import { renderMap } from '../imaging/raster.mjs';
 import { encodePng } from '../imaging/png.mjs';
-import { indexCatalog, rescueOrder, sourceSet, identifySource, variantUrl } from '../plan/catalog.mjs';
+import { indexCatalog, rescueOrder, sourceSet, identifySource, variantUrl, plannedVariant, rgbaEstimate } from '../plan/catalog.mjs';
 import { backingSize, fitCrop } from '../plan/layout.mjs';
-import { createPlan, defaults, normalizeSettings, readQuery, settingsQuery } from '../plan/settings.mjs';
+import { createPlan, defaults, normalizeSettings, readQuery, settingsQuery, capacityBytes } from '../plan/settings.mjs';
 import { editionEnvelope } from '../plan/envelope.mjs';
 import { DecodePool } from '../decode/pool.mjs';
+import { DecodeCapacity } from '../decode/capacity.mjs';
 import { resolvePlate } from '../decode/flight.mjs';
 import { Edition } from '../stage/edition.mjs';
 import { proofGeometry } from '../stage/proof.mjs';
@@ -60,9 +61,11 @@ test('PNG row predictors recover all input channels exactly', () => {
 });
 
 test('settings URL round-trip clamps dimensions and validates modes', () => {
-  const settings = normalizeSettings({ width: 1000, parallel: 0, spread: 'wrong', lead: 'mesa', line: 'shelf' });
-  assert.deepEqual(settings, { width: 880, parallel: 1, spread: 'feature', lead: 'mesa', line: 'shelf' });
+  const settings = normalizeSettings({ width: 1000, parallel: 0, spread: 'wrong', lead: 'mesa', line: 'shelf', capacity: 0 });
+  assert.deepEqual(settings, { width: 880, parallel: 1, spread: 'feature', lead: 'mesa', line: 'shelf', capacity: 1 });
   assert.deepEqual(readQuery(settingsQuery(settings)), settings);
+  assert.equal(capacityBytes(settings), 1024 * 1024);
+  assert.equal(capacityBytes({}), defaults.capacity * 1024 * 1024);
 });
 
 test('layout bounds, crop aspect and proof pixel scale agree', () => {
@@ -103,6 +106,152 @@ test('pool returns permit on rejection and discards queued cancellation', async 
   await assert.rejects(first, /first stopped/);
   assert.equal(await third, 'third');
   assert.deepEqual(pool.snapshot, { limit: 1, active: 0, queued: 0, peak: 1 });
+});
+
+test('capacity admits by estimate in order and records peak and blocked spans', async () => {
+  let clock = 10;
+  const capacity = new DecodeCapacity(100, () => clock);
+  const open = new AbortController();
+  const a = await capacity.acquire(60, 'a', open.signal);
+  const bPromise = capacity.acquire(60, 'b', open.signal);
+  const cPromise = capacity.acquire(50, 'c', open.signal);
+  assert.equal(capacity.snapshot.queued, 2);
+  assert.equal(capacity.snapshot.blocked.length, 0);
+  clock = 25;
+  a.release();
+  const b = await bPromise;
+  assert.equal(capacity.snapshot.used, 60);
+  clock = 40;
+  b.release();
+  const c = await cPromise;
+  assert.equal(capacity.snapshot.used, 50);
+  assert.equal(capacity.snapshot.peak, 60);
+  const blocked = capacity.snapshot.blocked;
+  assert.deepEqual(blocked.map(hold => hold.key), ['b', 'c']);
+  assert.deepEqual([blocked[0].queued, blocked[0].admitted], [10, 25]);
+  assert.deepEqual([blocked[1].queued, blocked[1].admitted], [10, 40]);
+  c.adjust(20);
+  assert.equal(capacity.snapshot.used, 20);
+  c.release();
+  assert.equal(capacity.snapshot.used, 0);
+});
+
+test('capacity admits a single oversize decode only once the pool is empty', async () => {
+  const capacity = new DecodeCapacity(100);
+  const open = new AbortController();
+  const small = await capacity.acquire(30, 'small', open.signal);
+  let bigAdmitted = false;
+  const big = capacity.acquire(150, 'big', open.signal).then(permit => {
+    bigAdmitted = true;
+    return permit;
+  });
+  await Promise.resolve();
+  assert.equal(bigAdmitted, false);
+  small.release();
+  const permit = await big;
+  assert.equal(capacity.snapshot.used, 150);
+  assert.equal(capacity.snapshot.peak, 150);
+  permit.release();
+  assert.equal(capacity.snapshot.used, 0);
+});
+
+test('capacity frees occupancy on release or cancel so queued slots continue', async () => {
+  const capacity = new DecodeCapacity(100);
+  const open = new AbortController();
+  const first = await capacity.acquire(80, 'first', open.signal);
+  let secondAdmitted = false;
+  const second = capacity.acquire(80, 'second', open.signal).then(permit => {
+    secondAdmitted = true;
+    return permit;
+  });
+  await Promise.resolve();
+  assert.equal(secondAdmitted, false);
+  first.release();
+  const secondPermit = await second;
+  assert.equal(secondAdmitted, true);
+  const cancelled = new AbortController();
+  const queued = capacity.acquire(80, 'third', cancelled.signal);
+  cancelled.abort();
+  await assert.rejects(queued, { name: 'AbortError' });
+  secondPermit.release();
+  const fourth = await capacity.acquire(80, 'fourth', open.signal);
+  fourth.release();
+  assert.equal(capacity.snapshot.used, 0);
+});
+
+test('capacity fallback fetches a fitting lower tier by source pixels, not CSS width', async () => {
+  const dense = createPlan({ ...defaults, width: 320 }, catalog, 320, 2, 'cap');
+  const slot = dense.slots[0];
+  assert.equal(slot.w, 320);
+  assert.equal(slot.target, 640);
+  const planned = plannedVariant(slot.asset.variants, slot.target);
+  assert.equal(planned.width, 640);
+  assert.equal(rgbaEstimate(planned), 640 * 400 * 4);
+  const capacity = new DecodeCapacity(500 * 1000);
+  const seen = [];
+  const actual = await resolvePlate(slot, new AbortController().signal, () => {}, async (slot, variants, attempt, signal, emit) => {
+    seen.push(variants.map(variant => variant.width));
+    const variant = variants[0];
+    const image = { naturalWidth: variant.width, naturalHeight: variant.height };
+    emit({ width: variant.width, attempt, outcome: 'decoded' });
+    return { image, sample: { width: variant.width }, variant };
+  }, capacity);
+  assert.deepEqual(seen, [[384]]);
+  assert.equal(actual.variant.width, 384);
+  assert.equal(capacity.snapshot.used, 0);
+  assert.equal(capacity.snapshot.peak, 384 * 240 * 4);
+});
+
+test('a failed earlier plate releases its occupancy so later required slots continue', async () => {
+  const runPlan = createPlan({ ...defaults, width: 640 }, catalog, 640, 2, 'caprun');
+  const [lead, inset] = runPlan.slots;
+  const capacity = new DecodeCapacity(1100 * 1000);
+  const signal = new AbortController().signal;
+  const attempts = [];
+  const request = async (slot, variants, attempt, sig, emit) => {
+    const variant = variants.length > 1 ? plannedVariant(variants, slot.target) : variants[0];
+    attempts.push([slot.key, variant.width]);
+    if (slot.key === 'lead') {
+      emit({ width: variant.width, attempt, outcome: 'unavailable' });
+      return { image: null, sample: { width: variant.width }, variant };
+    }
+    await new Promise(resolve => setTimeout(resolve, 30));
+    const image = { naturalWidth: variant.width, naturalHeight: variant.height };
+    emit({ width: variant.width, attempt, outcome: 'decoded' });
+    return { image, sample: { width: variant.width }, variant };
+  };
+  const [leadResult, insetResult] = await Promise.all([
+    resolvePlate(lead, signal, () => {}, request, capacity),
+    resolvePlate(inset, signal, () => {}, request, capacity)
+  ]);
+  assert.equal(leadResult.image, null);
+  assert.ok(insetResult.image);
+  assert.deepEqual(attempts[0], ['lead', 640]);
+  assert.deepEqual(attempts.filter(([key]) => key === 'inset'), [['inset', 640]]);
+  assert.equal(capacity.snapshot.used, 0);
+  assert.ok(capacity.snapshot.blocked.some(hold => hold.key === 'inset'));
+  assert.equal(capacity.snapshot.peak, 960 * 600 * 4);
+});
+
+test('run summary exposes peak estimate and quota-blocked spans', () => {
+  const edition = new Edition(plan).snapshot();
+  const ledger = new RunLedger(plan.run).snapshot();
+  const capacity = {
+    limit: 100,
+    used: 0,
+    queued: 0,
+    peak: 96,
+    blocked: [
+      { key: 'lead', estimate: 60, queued: 10, admitted: 25 },
+      { key: 'inset', estimate: 40, queued: 30, admitted: 40 }
+    ]
+  };
+  const summary = summarizeRun(edition, ledger, [], [], null, capacity);
+  assert.equal(summary.capacityPeak, 96);
+  assert.equal(summary.capacityBlocked, 25);
+  const open = summarizeRun(edition, ledger, [], [], null);
+  assert.equal(open.capacityPeak, null);
+  assert.equal(open.capacityBlocked, null);
 });
 
 test('resolution skips the known failed responsive choice and commits the first decoded rescue', async () => {

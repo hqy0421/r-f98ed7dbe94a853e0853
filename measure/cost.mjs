@@ -75,7 +75,7 @@ function slotCost(slot, ledger, pairs) {
   };
 }
 
-export function summarizeRun(edition, ledger, resources, receipts, frameAt) {
+export function summarizeRun(edition, ledger, resources, receipts, frameAt, capacity = null) {
   const pairs = reconcile(resources, receipts);
   const slots = edition.slots.map(slot => slotCost(slot, ledger, pairs));
   const intervals = resources.map(row => [row.start, row.end]);
@@ -92,6 +92,10 @@ export function summarizeRun(edition, ledger, resources, receipts, frameAt) {
     elapsed: ledger.end === null ? null : ledger.end - ledger.start,
     networkBusy: unionDuration(intervals),
     decodeWindow: unionDuration(decodeIntervals),
+    capacityPeak: capacity?.peak ?? null,
+    capacityBlocked: capacity
+      ? unionDuration(capacity.blocked.map(hold => [hold.queued, hold.admitted]))
+      : null,
     resources: resources.length,
     transfers: total(resources, row => row.transfer),
     bodyBytes: total(receipts, row => row.written),

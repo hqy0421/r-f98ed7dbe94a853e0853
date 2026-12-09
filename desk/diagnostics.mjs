@@ -1,4 +1,5 @@
 import { compareAgainstEnvelope, editionEnvelope } from '../plan/envelope.mjs';
+import { capacityBytes } from '../plan/settings.mjs';
 import { deliveryTimeline, resourceCoverage } from '../measure/timeline.mjs';
 import { card, element, expandable, integer, makeTable, ms, size } from './dom.mjs';
 
@@ -10,12 +11,13 @@ function targetLabel(target) {
   return target ? target.widths.map(width => width + 'w').join(' / ') : '无完整档';
 }
 
-function nominalTable(envelope) {
+function nominalTable(envelope, limit) {
   const rows = [];
   for (const slot of envelope.slots) {
     for (const candidate of slot.candidates) {
       const css = slot.cssWidth + ' × ' + slot.cssHeight;
       const backing = slot.backing.width + ' × ' + slot.backing.height;
+      const rgba = candidate.sourcePixels * 4;
       rows.push([
         position(slot),
         candidate.width + 'w',
@@ -23,23 +25,26 @@ function nominalTable(envelope) {
         backing,
         candidate.sampling.toFixed(2) + '×',
         size(candidate.wireBody),
+        size(rgba),
+        rgba <= limit ? '可容纳' : '超额度',
         candidate.coversTarget ? '足以覆盖' : '需放大'
       ]);
     }
   }
   return makeTable(
-    ['版位', '候选档', 'CSS px', '画布 px', '最小采样比', '响应体', '预计适配'],
+    ['版位', '候选档', 'CSS px', '画布 px', '最小采样比', '响应体', '源 RGBA', '额度容纳', '预计适配'],
     rows,
-    [1, 2, 3, 4, 5]
+    [1, 2, 3, 4, 5, 6]
   );
 }
 
-function provisionalMetrics(envelope) {
+function provisionalMetrics(envelope, limit) {
   const metrics = element('div', 'metrics');
   metrics.append(
     card('必需位最小响应体', size(envelope.minimum.bytes), targetLabel(envelope.minimum)),
     card('足尺寸组合响应体', size(envelope.sufficient?.bytes), targetLabel(envelope.sufficient)),
-    card('计划画布像素', integer(envelope.backingPixels), '包含附属位')
+    card('计划画布像素', integer(envelope.backingPixels), '包含附属位'),
+    card('解码容量', size(limit), '按源像素 RGBA 计 · 超档版位取可容纳低档')
   );
   return metrics;
 }
@@ -51,12 +56,13 @@ export class DiagnosticView {
 
   update(plan) {
     const envelope = editionEnvelope(plan);
+    const limit = capacityBytes(plan.settings);
     const open = this.host.querySelector('details')?.open || false;
     const panel = element('div');
     panel.append(
       element('p', 'observation', '以下按目录中的响应体与位图尺寸推算。浏览器选择、重试和协议开销见本轮测量。'),
-      provisionalMetrics(envelope),
-      nominalTable(envelope)
+      provisionalMetrics(envelope, limit),
+      nominalTable(envelope, limit)
     );
     this.host.replaceChildren(expandable('估算打样成本', panel, open));
   }

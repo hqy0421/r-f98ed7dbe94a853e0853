@@ -14,7 +14,7 @@ export async function requestImage(slot, variants, attempt, signal, notify) {
   const image = new Image();
   image.decoding = 'async';
   const base = location.origin;
-  const responsive = attempt === 0;
+  const responsive = attempt === 0 && variants.length > 1;
   const started = performance.now();
   const available = responsive ? variants : [variants[0]];
   const first = variantUrl(available[0], slot.ticket, attempt, base);
